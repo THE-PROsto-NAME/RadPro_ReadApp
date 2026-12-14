@@ -1,5 +1,7 @@
 package ru.radpro.dosimeter
 
+import android.content.res.Configuration
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,6 +48,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -54,41 +60,57 @@ import java.util.Locale
 
 @Composable
 fun DosimeterApp(vm: MainViewModel) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val baseContext = LocalContext.current
+    val baseConfig = LocalConfiguration.current
+    val resultOwner = LocalActivityResultRegistryOwner.current
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            NavigationBar {
-                val items = listOf(
-                    "Монитор" to Icons.Default.Home,
-                    "Журнал" to Icons.Default.DateRange,
-                    "Настройки" to Icons.Default.Settings,
-                )
-                items.forEachIndexed { i, (label, icon) ->
-                    NavigationBarItem(
-                        selected = tab == i,
-                        onClick = { tab = i },
-                        icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label) },
+    val localizedContext = remember(s.language, baseConfig) {
+        val newConfig = Configuration(baseConfig)
+        newConfig.setLocale(Locale(s.language))
+        baseContext.createConfigurationContext(newConfig)
+    }
+
+    CompositionLocalProvider(
+        LocalContext provides localizedContext,
+        LocalActivityResultRegistryOwner provides resultOwner!!
+    ) {
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        val snackbar = remember { SnackbarHostState() }
+        LaunchedEffect(Unit) {
+            vm.messages.collect { snackbar.showSnackbar(it) }
+        }
+
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                NavigationBar {
+                    val items = listOf(
+                        R.string.tab_monitor to Icons.Default.Home,
+                        R.string.tab_log to Icons.Default.DateRange,
+                        R.string.tab_settings to Icons.Default.Settings,
                     )
+                    items.forEachIndexed { i, (labelRes, icon) ->
+                        NavigationBarItem(
+                            selected = tab == i,
+                            onClick = { tab = i },
+                            icon = { Icon(icon, contentDescription = stringResource(labelRes)) },
+                            label = { Text(stringResource(labelRes)) },
+                        )
+                    }
                 }
-            }
-        },
-    ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            when (tab) {
-                0 -> MonitorScreen(vm)
-                1 -> LogScreen(vm)
-                else -> SettingsScreen(vm)
+            },
+        ) { pad ->
+            Box(Modifier.padding(pad).fillMaxSize()) {
+                when (tab) {
+                    0 -> MonitorScreen(vm)
+                    1 -> LogScreen(vm)
+                    else -> SettingsScreen(vm)
+                }
             }
         }
     }
 }
-
-// ================= Монитор =================
 
 @Composable
 fun MonitorScreen(vm: MainViewModel) {
@@ -114,55 +136,64 @@ fun MonitorScreen(vm: MainViewModel) {
                 else MaterialTheme.colorScheme.surfaceVariant
             ),
         ) {
-            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
-                    if (alarm) "ПРЕВЫШЕН ПОРОГ" else "Текущий фон",
+                    if (alarm) stringResource(R.string.alarm_over) else stringResource(R.string.current_background),
                     style = MaterialTheme.typography.labelLarge,
                     color = if (alarm) MaterialTheme.colorScheme.onErrorContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     usv?.let { fmtUsv(it) } ?: dash,
-                    fontSize = 72.sp, fontWeight = FontWeight.Bold,
+                    fontSize = 72.sp,
+                    fontWeight = FontWeight.Bold,
                     color = if (alarm) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 )
-                Text("мкЗв/ч", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.unit_usv_h), style = MaterialTheme.typography.titleMedium)
                 Text(
                     (live.cpm?.let { String.format(Locale.getDefault(), "%.0f", it) } ?: dash) + " CPM",
-                    fontSize = 28.sp, fontWeight = FontWeight.SemiBold,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatCard(
-                "Накопленная доза",
+                stringResource(R.string.accumulated_dose),
                 live.dose?.let { fmtDose(it) } ?: dash,
                 Modifier.weight(1f),
-                sub = live.pulses?.let { String.format(Locale.getDefault(), "по счёту: %s", fmtDose(it / (s.coef * 60.0))) },
+                sub = live.pulses?.let {
+                    String.format(
+                        Locale.getDefault(),
+                        stringResource(R.string.by_count),
+                        fmtDose(it / (s.coef * 60.0))
+                    )
+                },
             )
             StatCard(
-                "Импульсы",
+                stringResource(R.string.pulses),
                 live.pulses?.toString() ?: dash,
                 Modifier.weight(1f),
             )
         }
+
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatCard(
-                "Батарея",
+                stringResource(R.string.battery),
                 live.battery?.let { String.format(Locale.getDefault(), "%.2f В", it) } ?: dash,
                 Modifier.weight(1f),
             )
-            StatCard("Прибор", live.deviceId ?: dash, Modifier.weight(1f))
         }
 
-        SectionCard("График, мкЗв/ч") {
-            LineChart(hist, unit = "мкЗв/ч")
+        SectionCard(stringResource(R.string.chart_usv_h)) {
+            LineChart(hist, unit = stringResource(R.string.unit_usv_h))
         }
     }
 }
-
-// ================= Журнал =================
 
 @Composable
 fun LogScreen(vm: MainViewModel) {
@@ -183,7 +214,8 @@ fun LogScreen(vm: MainViewModel) {
                 onClick = { vm.downloadDatalog() },
                 enabled = link is LinkState.Connected && !log.loading,
                 modifier = Modifier.weight(1f),
-            ) { Text("Скачать журнал") }
+            ) { Text(stringResource(R.string.download_log)) }
+
             OutlinedButton(
                 onClick = {
                     val stamp = java.time.LocalDateTime.now()
@@ -192,19 +224,19 @@ fun LogScreen(vm: MainViewModel) {
                 },
                 enabled = log.points.isNotEmpty(),
                 modifier = Modifier.weight(1f),
-            ) { Text("Сохранить CSV") }
+            ) { Text(stringResource(R.string.save_csv)) }
         }
 
         if (log.loading) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Загрузка журнала… это может занять время", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.loading_log), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         log.error?.let {
             Text(it, color = MaterialTheme.colorScheme.error)
             log.rawPreview?.takeIf { p -> p.isNotBlank() }?.let { p ->
                 Text(
-                    "Ответ прибора (начало): $p",
+                    stringResource(R.string.device_response_prefix) + p,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -213,26 +245,30 @@ fun LogScreen(vm: MainViewModel) {
 
         if (log.points.isNotEmpty()) {
             val usvs = log.points.map { it.cpm / s.coef }
-            SectionCard("Сводка") {
-                Text("Записей: ${log.points.size}")
-                Text("Период: ${fmtTime(log.points.first().ts)} — ${fmtTime(log.points.last().ts)}")
+            SectionCard(stringResource(R.string.summary)) {
+                Text(stringResource(R.string.records_count, log.points.size))
+                Text(stringResource(R.string.period, fmtTime(log.points.first().ts), fmtTime(log.points.last().ts)))
                 Text(
-                    "Среднее: ${fmtUsv(usvs.average())} мкЗв/ч, максимум: ${fmtUsv(usvs.max())} мкЗв/ч"
+                    stringResource(
+                        R.string.avg_max,
+                        fmtUsv(usvs.average()),
+                        fmtUsv(usvs.max())
+                    )
                 )
             }
-            SectionCard("График, мкЗв/ч") {
-                LineChart(downsample(usvs.map { it.toFloat() }, 400), unit = "мкЗв/ч")
+            SectionCard(stringResource(R.string.chart_usv_h)) {
+                LineChart(downsample(usvs.map { it.toFloat() }, 400), unit = stringResource(R.string.unit_usv_h))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(fmtTime(log.points.first().ts), style = MaterialTheme.typography.labelSmall)
                     Text(fmtTime(log.points.last().ts), style = MaterialTheme.typography.labelSmall)
                 }
             }
-            SectionCard("Последние записи") {
+            SectionCard(stringResource(R.string.last_records)) {
                 log.points.takeLast(15).asReversed().forEach { p ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(fmtTime(p.ts), style = MaterialTheme.typography.bodySmall)
                         Text(
-                            String.format(Locale.getDefault(), "%.0f CPM  ·  %s", p.cpm, fmtUsv(p.cpm / s.coef)),
+                            String.format(Locale.getDefault(), "%.0f CPM · %s", p.cpm, fmtUsv(p.cpm / s.coef)),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -241,8 +277,6 @@ fun LogScreen(vm: MainViewModel) {
         }
     }
 }
-
-// ================= Настройки =================
 
 @Composable
 private fun NumberField(label: String, initial: Double, onValid: (Double) -> Unit) {
@@ -274,6 +308,7 @@ private fun SwitchRow(text: String, checked: Boolean, onChange: (Boolean) -> Uni
 fun SettingsScreen(vm: MainViewModel) {
     val link by vm.link.collectAsStateWithLifecycle()
     val s by vm.settings.collectAsStateWithLifecycle()
+    val live by vm.live.collectAsStateWithLifecycle()
     val connected = link is LinkState.Connected
     var confirm by remember { mutableStateOf<ResetKind?>(null) }
 
@@ -281,73 +316,136 @@ fun SettingsScreen(vm: MainViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SectionCard("Подключение") {
+        SectionCard(stringResource(R.string.language)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = s.language == "ru",
+                    onClick = { vm.updateSettings { it.copy(language = "ru") } },
+                    label = { Text(stringResource(R.string.lang_ru)) },
+                )
+                FilterChip(
+                    selected = s.language == "en",
+                    onClick = { vm.updateSettings { it.copy(language = "en") } },
+                    label = { Text(stringResource(R.string.lang_en)) },
+                )
+            }
+        }
+
+        SectionCard(stringResource(R.string.connection)) {
             StatusRow(link, onConnect = { vm.tryConnect() }, onDisconnect = { vm.disconnect() })
         }
 
-        SectionCard("Прибор") {
+        SectionCard(stringResource(R.string.device)) {
             Button(
                 onClick = { vm.syncTime() },
                 enabled = connected,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Синхронизировать часы") }
+            ) { Text(stringResource(R.string.sync_time)) }
             Text(
-                "Команда SET deviceTime установит время телефона (Unix, UTC).",
+                stringResource(R.string.sync_time_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        SectionCard("Расчёт дозы") {
-            NumberField("Чувствительность, CPM на 1 мкЗв/ч (M4011: 152.52)", s.coef) { v ->
-                vm.updateSettings { it.copy(coef = v) }
-            }
-            Text("Период опроса", style = MaterialTheme.typography.labelLarge)
+        SectionCard(stringResource(R.string.dose_calculation)) {
+            NumberField(
+                stringResource(R.string.sensitivity_label),
+                s.coef,
+            ) { v -> vm.updateSettings { it.copy(coef = v) } }
+            Text(stringResource(R.string.poll_period), style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(1, 2, 5).forEach { sec ->
                     FilterChip(
                         selected = s.pollSec == sec,
                         onClick = { vm.updateSettings { it.copy(pollSec = sec) } },
-                        label = { Text("$sec с") },
+                        label = { Text(stringResource(R.string.seconds_short, sec)) },
                     )
                 }
             }
         }
 
-        SectionCard("Тревога") {
-            SwitchRow("Включить тревогу", s.alarmEnabled) { v -> vm.updateSettings { it.copy(alarmEnabled = v) } }
-            NumberField("Порог, мкЗв/ч", s.threshold) { v -> vm.updateSettings { it.copy(threshold = v) } }
-            SwitchRow("Вибрация", s.vibrate) { v -> vm.updateSettings { it.copy(vibrate = v) } }
-            SwitchRow("Звук", s.sound) { v -> vm.updateSettings { it.copy(sound = v) } }
-            OutlinedButton(onClick = { vm.testAlarm() }, modifier = Modifier.fillMaxWidth()) {
-                Text("Проверить сигнал")
+        SectionCard(stringResource(R.string.alarm)) {
+            SwitchRow(stringResource(R.string.alarm_enable), s.alarmEnabled) { v ->
+                vm.updateSettings { it.copy(alarmEnabled = v) }
             }
+            NumberField(
+                stringResource(R.string.threshold_label),
+                s.threshold,
+            ) { v -> vm.updateSettings { it.copy(threshold = v) } }
+            SwitchRow(stringResource(R.string.vibration), s.vibrate) { v ->
+                vm.updateSettings { it.copy(vibrate = v) }
+            }
+            SwitchRow(stringResource(R.string.sound), s.sound) { v ->
+                vm.updateSettings { it.copy(sound = v) }
+            }
+            OutlinedButton(
+                onClick = { vm.testAlarm() },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.test_signal)) }
         }
 
-        SectionCard("Сброс статистики") {
-            val danger = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+        SectionCard(stringResource(R.string.reset_statistics)) {
+            val danger = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.error
+            )
             OutlinedButton(
-                onClick = { confirm = ResetKind.DOSE }, enabled = connected,
-                colors = danger, modifier = Modifier.fillMaxWidth(),
-            ) { Text("Сбросить накопленную дозу") }
+                onClick = { confirm = ResetKind.DOSE },
+                enabled = connected,
+                colors = danger,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.reset_dose)) }
             OutlinedButton(
-                onClick = { confirm = ResetKind.DATALOG }, enabled = connected,
-                colors = danger, modifier = Modifier.fillMaxWidth(),
-            ) { Text("Очистить журнал прибора") }
+                onClick = { confirm = ResetKind.DATALOG },
+                enabled = connected,
+                colors = danger,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.clear_log)) }
+        }
+
+        SectionCard(stringResource(R.string.about_device)) {
+            if (live.deviceId.isNullOrBlank()) {
+                Text(stringResource(R.string.device_not_connected))
+            } else {
+                val parts = live.deviceId!!.split(';').map { it.trim() }
+                DeviceInfoRow(stringResource(R.string.hardware_model), parts.getOrNull(0))
+                DeviceInfoRow(stringResource(R.string.firmware_version), parts.getOrNull(1))
+                DeviceInfoRow(stringResource(R.string.serial_number), parts.getOrNull(2))
+            }
+            live.doseRaw?.let { raw ->
+                Text(
+                    stringResource(R.string.raw_dose_response) + raw,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 
     confirm?.let { kind ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text(kind.title) },
-            text = { Text(kind.text) },
+            title = { Text(stringResource(kind.titleRes)) },
+            text = { Text(stringResource(kind.textRes)) },
             confirmButton = {
-                TextButton(onClick = { vm.reset(kind); confirm = null }) {
-                    Text("Сбросить", color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = {
+                    vm.reset(kind)
+                    confirm = null
+                }) {
+                    Text(stringResource(R.string.reset_button), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Отмена") } },
+            dismissButton = {
+                TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.cancel)) }
+            },
         )
+    }
+}
+
+@Composable
+private fun DeviceInfoRow(label: String, value: String?) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }

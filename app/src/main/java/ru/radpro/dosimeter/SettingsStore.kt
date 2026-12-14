@@ -6,12 +6,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class AppSettings(
-    val coef: Double = 152.52,        // CPM на 1 мкЗв/ч (M4011)
-    val threshold: Double = 0.5,      // порог тревоги, мкЗв/ч
+    val coef: Double = 152.52,
+    val threshold: Double = 0.5,
     val alarmEnabled: Boolean = true,
     val vibrate: Boolean = true,
     val sound: Boolean = true,
     val pollSec: Int = 1,
+    val language: String = "ru",
 )
 
 class SettingsStore(ctx: Context) {
@@ -28,6 +29,7 @@ class SettingsStore(ctx: Context) {
             vibrate = sp.getBoolean("vibrate", d.vibrate),
             sound = sp.getBoolean("sound", d.sound),
             pollSec = sp.getInt("pollSec", d.pollSec),
+            language = sp.getString("language", d.language) ?: d.language,
         )
     }
 
@@ -40,6 +42,7 @@ class SettingsStore(ctx: Context) {
             .putBoolean("vibrate", s.vibrate)
             .putBoolean("sound", s.sound)
             .putInt("pollSec", s.pollSec)
+            .putString("language", s.language)
             .apply()
         _flow.value = s
     }

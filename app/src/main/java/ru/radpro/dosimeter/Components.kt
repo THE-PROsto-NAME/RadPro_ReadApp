@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -35,16 +36,20 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// ---------- форматирование ----------
+fun fmtUsv(v: Double): String = String.format(
+    Locale.getDefault(),
+    if (v < 10) "%.3f" else if (v < 100) "%.2f" else "%.1f",
+    v
+)
 
-fun fmtUsv(v: Double): String =
-    String.format(Locale.getDefault(), if (v < 10) "%.3f" else if (v < 100) "%.2f" else "%.1f", v)
+fun fmtDose(usv: Double): String = if (usv >= 1000)
+    String.format(Locale.getDefault(), "%.3f мЗв", usv / 1000)
+else
+    String.format(Locale.getDefault(), "%.2f мкЗв", usv)
 
-fun fmtDose(usv: Double): String =
-    if (usv >= 1000) String.format(Locale.getDefault(), "%.3f мЗв", usv / 1000)
-    else String.format(Locale.getDefault(), "%.2f мкЗв", usv)
+private val timeFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
+    .withZone(ZoneId.systemDefault())
 
-private val timeFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss").withZone(ZoneId.systemDefault())
 fun fmtTime(ts: Long): String = timeFmt.format(Instant.ofEpochSecond(ts))
 
 fun downsample(values: List<Float>, maxPoints: Int): List<Float> {
@@ -56,8 +61,6 @@ fun downsample(values: List<Float>, maxPoints: Int): List<Float> {
         values.subList(from, to).average().toFloat()
     }
 }
-
-// ---------- виджеты ----------
 
 @Composable
 fun StatCard(title: String, value: String, modifier: Modifier = Modifier, sub: String? = null) {
@@ -77,19 +80,23 @@ fun StatCard(title: String, value: String, modifier: Modifier = Modifier, sub: S
 
 @Composable
 fun StatusRow(link: LinkState, onConnect: () -> Unit, onDisconnect: () -> Unit) {
-    val (color, text) = when (link) {
-        is LinkState.Connected -> Color(0xFF4CD97B) to "Подключено: ${link.name}"
-        is LinkState.Connecting -> Color(0xFFFFC857) to "Подключение…"
-        is LinkState.WaitingPermission -> Color(0xFFFFC857) to "Ожидание разрешения USB…"
-        is LinkState.Disconnected -> Color(0xFFFF6B6B) to "Нет подключения"
+    val (color, textRes) = when (link) {
+        is LinkState.Connected -> Color(0xFF4CD97B) to R.string.status_connected
+        is LinkState.Connecting -> Color(0xFFFFC857) to R.string.status_connecting
+        is LinkState.WaitingPermission -> Color(0xFFFFC857) to R.string.status_waiting_permission
+        is LinkState.Disconnected -> Color(0xFFFF6B6B) to R.string.status_disconnected
+    }
+    val text = when (link) {
+        is LinkState.Connected -> stringResource(R.string.status_connected, link.name)
+        else -> stringResource(textRes)
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(12.dp).background(color, CircleShape))
         Spacer(Modifier.width(10.dp))
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         when (link) {
-            is LinkState.Connected -> TextButton(onClick = onDisconnect) { Text("Отключить") }
-            is LinkState.Disconnected -> Button(onClick = onConnect) { Text("Подключить") }
+            is LinkState.Connected -> TextButton(onClick = onDisconnect) { Text(stringResource(R.string.disconnect)) }
+            is LinkState.Disconnected -> Button(onClick = onConnect) { Text(stringResource(R.string.connect)) }
             else -> {}
         }
     }
@@ -106,7 +113,8 @@ fun LineChart(
     Box(modifier.fillMaxWidth().height(170.dp)) {
         if (values.size < 2) {
             Text(
-                "Нет данных", Modifier.align(Alignment.Center),
+                stringResource(R.string.no_data),
+                Modifier.align(Alignment.Center),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             return@Box
@@ -135,12 +143,16 @@ fun LineChart(
             drawPath(line, lineColor, style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round))
         }
         Text(
-            fmtUsv(maxV.toDouble()) + " " + unit, Modifier.align(Alignment.TopStart).padding(4.dp),
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            fmtUsv(maxV.toDouble()) + " " + unit,
+            Modifier.align(Alignment.TopStart).padding(4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            "0", Modifier.align(Alignment.BottomStart).padding(4.dp),
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            "0",
+            Modifier.align(Alignment.BottomStart).padding(4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

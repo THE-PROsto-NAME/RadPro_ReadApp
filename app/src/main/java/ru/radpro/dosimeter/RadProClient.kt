@@ -36,10 +36,6 @@ sealed interface LinkState {
 
 class RadProException(message: String) : Exception(message)
 
-/**
- * Текстовый протокол RadPro: строка команды, оканчивающаяся '\n'; ответ "OK [значение]" или "ERROR ...".
- * Все команды проходят через одну очередь (Channel) и выполняются строго последовательно.
- */
 class RadProClient(private val ctx: Context) {
 
     companion object {
@@ -55,7 +51,6 @@ class RadProClient(private val ctx: Context) {
 
     private val usb = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     private var port: UsbSerialPort? = null
     private var queue: Channel<Request>? = null
     private var worker: Job? = null
@@ -63,11 +58,10 @@ class RadProClient(private val ctx: Context) {
     private val _state = MutableStateFlow<LinkState>(LinkState.Disconnected)
     val state: StateFlow<LinkState> = _state.asStateFlow()
 
-    // ---------- поиск устройства и разрешение ----------
-
     fun findDevice(): UsbDevice? {
-        UsbSerialProber.getDefaultProber().findAllDrivers(usb).firstOrNull()?.let { return it.device }
-        // Запасной вариант: любое устройство с интерфейсом CDC (класс 2)
+        UsbSerialProber.getDefaultProber().findAllDrivers(usb).firstOrNull()?.let {
+            return it.device
+        }
         return usb.deviceList.values.firstOrNull { d ->
             (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_COMM }
         }
@@ -78,30 +72,33 @@ class RadProClient(private val ctx: Context) {
     fun requestPermission(device: UsbDevice) {
         val intent = Intent(ACTION_USB_PERMISSION).setPackage(ctx.packageName)
         val pi = PendingIntent.getBroadcast(
-            ctx, 0, intent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            ctx, 0, intent,
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         _state.value = LinkState.WaitingPermission
         usb.requestPermission(device, pi)
     }
 
-    fun markDisconnected() { _state.value = LinkState.Disconnected }
-
-    // ---------- подключение ----------
+    fun markDisconnected() {
+        _state.value = LinkState.Disconnected
+    }
 
     private fun driverFor(device: UsbDevice): UsbSerialDriver =
-        UsbSerialProber.getDefaultProber().probeDevice(device) ?: CdcAcmSerialDriver(device)
+        UsbSerialProber.getDefaultProber().probeDevice(device)
+            ?: CdcAcmSerialDriver(device)
 
     suspend fun connect(device: UsbDevice) = withContext(Dispatchers.IO) {
         disconnect()
         _state.value = LinkState.Connecting
         try {
-            val conn = usb.openDevice(device) ?: throw RadProException("не удалось открыть USB-устройство")
-            val p = driverFor(device).ports.firstOrNull() ?: throw RadProException("у устройства нет serial-порта")
+            val conn = usb.openDevice(device)
+                ?: throw RadProException("unable to open USB device")
+            val p = driverFor(device).ports.firstOrNull()
+                ?: throw RadProException("device has no serial port")
             p.open(conn)
             p.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
             runCatching { p.setDTR(true); p.setRTS(true) }
             port = p
-
             val ch = Channel<Request>(Channel.UNLIMITED)
             queue = ch
             worker = scope.launch {
@@ -119,7 +116,9 @@ class RadProClient(private val ctx: Context) {
                 }
             }
             val title = device.productName ?: "USB"
-            _state.value = LinkState.Connected("%s (%04x:%04x)".format(title, device.vendorId, device.productId))
+            _state.value = LinkState.Connected(
+                "%s (%04x:%04x)".format(title, device.vendorId, device.productId)
+            )
         } catch (e: Exception) {
             closePort()
             _state.value = LinkState.Disconnected
@@ -137,7 +136,7 @@ class RadProClient(private val ctx: Context) {
         if (ch != null) {
             while (true) {
                 val r = ch.tryReceive().getOrNull() ?: break
-                r.result.complete(Result.failure(RadProException("соединение закрыто")))
+                r.result.complete(Result.failure(RadProException("connection closed")))
             }
         }
         closePort()
@@ -154,28 +153,37 @@ class RadProClient(private val ctx: Context) {
         scope.cancel()
     }
 
-    // ---------- очередь команд ----------
-
-    suspend fun send(line: String, timeoutMs: Long = 2000, multiLine: Boolean = false): Result<String> {
-        val ch = queue ?: return Result.failure(RadProException("нет подключения"))
+    suspend fun send(
+        line: String,
+        timeoutMs: Long = 2000,
+        multiLine: Boolean = false,
+    ): Result<String> {
+        val ch = queue ?: return Result.failure(RadProException("not connected"))
         val req = Request(line, timeoutMs, multiLine)
-        if (ch.trySend(req).isFailure) return Result.failure(RadProException("нет подключения"))
+        if (ch.trySend(req).isFailure) return Result.failure(RadProException("not connected"))
         return withTimeoutOrNull(timeoutMs + 3000) { req.result.await() }
-            ?: Result.failure(RadProException("таймаут ответа"))
+            ?: Result.failure(RadProException("response timeout"))
     }
 
     suspend fun get(name: String): Result<String> = send("GET $name")
 
-    suspend fun getDouble(name: String): Result<Double> = get(name).mapCatching {
-        it.trim().split(' ', ',')[0].toDouble()
+    suspend fun getDouble(name: String): Result<Double> =
+        get(name).mapCatching { it.trim().split(' ', ',')[0].toDouble() }
+
+    /**
+     * Накопленная доза. RadPro 3.x: tubeDose (в импульсах) либо dose (в мкЗв).
+     * Сначала tubeDose, при ошибке/пустоте — fallback на dose.
+     * Возвращает сырую строку ответа (для диагностики).
+     */
+    suspend fun getDoseRaw(): Result<String> {
+        val tube = get("tubeDose")
+        if (tube.isSuccess && tube.getOrNull()?.isNotBlank() == true) return tube
+        return get("dose")
     }
 
-    /** Блокирующее выполнение одной команды (вызывается только из единственного worker'а). */
     private fun execute(p: UsbSerialPort, req: Request): String {
         val buf = ByteArray(4096)
-        // сбросить устаревшие данные во входном буфере
-        while (p.read(buf, 20) > 0) { /* drain */ }
-
+        while (p.read(buf, 20) > 0) { /* drain stale data */ }
         p.write((req.line + "\n").toByteArray(Charsets.UTF_8), 1000)
 
         val out = ByteArrayOutputStream()
@@ -187,7 +195,7 @@ class RadProClient(private val ctx: Context) {
             val now = SystemClock.elapsedRealtime()
             if (now > deadline) {
                 if (gotLine) break
-                throw RadProException("таймаут ответа")
+                throw RadProException("response timeout")
             }
             val n = p.read(buf, 100)
             if (n > 0) {
@@ -197,7 +205,7 @@ class RadProClient(private val ctx: Context) {
             }
             if (gotLine) {
                 if (!req.multiLine) break
-                if (now - lastData > 800) break // для длинных ответов ждём паузу в потоке
+                if (now - lastData > 800) break
             }
         }
 
@@ -210,7 +218,7 @@ class RadProClient(private val ctx: Context) {
                 if (req.multiLine) (v + "\n" + text.substringAfter('\n', "")).trim() else v.trim()
             }
             first.startsWith("ERROR") -> throw RadProException(first)
-            else -> throw RadProException("неожиданный ответ: ${first.take(60)}")
+            else -> throw RadProException("unexpected response: ${first.take(60)}")
         }
     }
 }

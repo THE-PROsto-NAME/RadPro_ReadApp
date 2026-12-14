@@ -33,9 +33,10 @@ import java.util.Locale
 
 data class Live(
     val cpm: Double? = null,
-    val dose: Double? = null,      // мкЗв, как вернул прибор
+    val dose: Double? = null,
+    val doseRaw: String? = null,
     val pulses: Long? = null,
-    val battery: Double? = null,   // В
+    val battery: Double? = null,
     val deviceId: String? = null,
 )
 
@@ -46,15 +47,23 @@ data class LogState(
     val rawPreview: String? = null,
 )
 
-enum class ResetKind(val command: String, val title: String, val text: String, val done: String) {
+enum class ResetKind(
+    val command: String,
+    val titleRes: Int,
+    val textRes: Int,
+    val doneRes: Int,
+) {
     DOSE(
-        "RESET tubeDose", "Сбросить накопленную дозу?",
-        "Счётчик накопленной дозы в приборе будет обнулён.", "Накопленная доза сброшена"
+        "RESET tubeDose",
+        R.string.reset_dose_title,
+        R.string.reset_dose_text,
+        R.string.reset_dose_done,
     ),
     DATALOG(
-        "RESET datalog", "Очистить журнал?",
-        "Вся история измерений в памяти прибора будет удалена без возможности восстановления.",
-        "Журнал прибора очищен"
+        "RESET datalog",
+        R.string.clear_log_title,
+        R.string.clear_log_text,
+        R.string.clear_log_done,
     ),
 }
 
@@ -96,7 +105,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 connect(dev)
             } else {
                 client.markDisconnected()
-                say("Доступ к USB-устройству не предоставлен")
+                say(ctx.getString(R.string.usb_permission_denied))
             }
         }
     }
@@ -108,7 +117,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     if (client.state.value !is LinkState.Disconnected) {
                         client.disconnect()
-                        say("Кабель отключён")
+                        say(ctx.getString(R.string.cable_disconnected))
                     }
                 }
             }
@@ -117,7 +126,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         ContextCompat.registerReceiver(
-            ctx, permReceiver, IntentFilter(RadProClient.ACTION_USB_PERMISSION),
+            ctx, permReceiver,
+            IntentFilter(RadProClient.ACTION_USB_PERMISSION),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         ContextCompat.registerReceiver(
@@ -130,9 +140,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         viewModelScope.launch {
             client.state.collect { st ->
-                if (st is LinkState.Connected) {
-                    startPolling()
-                } else {
+                if (st is LinkState.Connected) startPolling()
+                else {
                     pollJob?.cancel()
                     _alarmActive.value = false
                 }
@@ -142,13 +151,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun say(text: String) { _messages.tryEmit(text) }
 
-    // ---------- подключение ----------
-
     fun tryConnect(silent: Boolean = false) {
         if (connecting || client.state.value !is LinkState.Disconnected) return
         val dev = client.findDevice()
         if (dev == null) {
-            if (!silent) say("Прибор не найден. Подключите дозиметр кабелем USB OTG")
+            if (!silent) say(ctx.getString(R.string.device_not_found))
             return
         }
         if (client.hasPermission(dev)) connect(dev) else client.requestPermission(dev)
@@ -161,7 +168,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 client.connect(dev)
             } catch (e: Exception) {
-                say("Ошибка подключения: ${e.message}")
+                say(ctx.getString(R.string.error_connect) + ": " + e.message)
             } finally {
                 connecting = false
             }
@@ -170,8 +177,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun disconnect() = client.disconnect()
 
-    // ---------- опрос ----------
-
     private fun startPolling() {
         pollJob?.cancel()
         pollJob = viewModelScope.launch {
@@ -179,21 +184,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _history.value = emptyList()
             client.get("deviceId")
                 .onSuccess { id -> _live.update { it.copy(deviceId = id) } }
-                .onFailure { say("Прибор не отвечает: ${it.message}") }
+                .onFailure { say(ctx.getString(R.string.device_not_responding) + ": " + it.message) }
+
             var tick = 0
             while (isActive && client.state.value is LinkState.Connected) {
                 if (!logBusy) {
                     client.getDouble("tubeRate").onSuccess { onRate(it) }
-                    client.getDouble("tubeDose").onSuccess { d -> _live.update { it.copy(dose = d) } }
-                    client.getDouble("tubePulseCount").onSuccess { n -> _live.update { it.copy(pulses = n.toLong()) } }
+
+                    client.getDoseRaw().onSuccess { raw ->
+                        val doseUsv = parseDoseToUsv(raw, settings.value.coef)
+                        _live.update { it.copy(dose = doseUsv, doseRaw = raw) }
+                    }.onFailure { e ->
+                        _live.update { it.copy(dose = null, doseRaw = "ERROR: ${e.message}") }
+                    }
+
+                    client.getDouble("tubePulseCount").onSuccess { n ->
+                        _live.update { it.copy(pulses = n.toLong()) }
+                    }
                     if (tick % 10 == 0) {
-                        client.getDouble("deviceBatteryVoltage").onSuccess { v -> _live.update { it.copy(battery = v) } }
+                        client.getDouble("deviceBatteryVoltage").onSuccess { v ->
+                            _live.update { it.copy(battery = v) }
+                        }
                     }
                     tick++
                 }
                 delay(settings.value.pollSec * 1000L)
             }
         }
+    }
+
+    private fun parseDoseToUsv(raw: String, coef: Double): Double? {
+        val num = raw.trim()
+            .substringBefore(' ')
+            .replace(',', '.')
+            .toDoubleOrNull() ?: return null
+        return if (num > 5000.0) num / (coef * 60.0) else num
     }
 
     private fun onRate(cpm: Double) {
@@ -210,8 +235,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------- журнал ----------
-
     fun downloadDatalog() {
         if (_log.value.loading) return
         viewModelScope.launch {
@@ -223,11 +246,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     onSuccess = { raw ->
                         val pts = withContext(Dispatchers.Default) { DatalogParser.parse(raw) }
                         if (pts.isEmpty())
-                            LogState(error = "Журнал пуст или формат не распознан", rawPreview = raw.take(300))
+                            LogState(
+                                error = ctx.getString(R.string.log_empty),
+                                rawPreview = raw.take(300)
+                            )
                         else
                             LogState(points = pts, rawPreview = raw.take(300))
                     },
-                    onFailure = { LogState(error = "Ошибка: ${it.message}") }
+                    onFailure = {
+                        LogState(error = ctx.getString(R.string.error_generic) + ": " + it.message)
+                    }
                 )
             } finally {
                 logBusy = false
@@ -239,7 +267,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val pts = _log.value.points
         val coef = settings.value.coef
         viewModelScope.launch(Dispatchers.IO) {
-            val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
+            val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+                .withZone(ZoneId.systemDefault())
             runCatching {
                 ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { w ->
                     w.write("unix_time,local_time,cpm,usv_h\n")
@@ -247,24 +276,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         w.write(
                             String.format(
                                 Locale.US, "%d,%s,%.2f,%.4f\n",
-                                p.ts, fmt.format(Instant.ofEpochSecond(p.ts)), p.cpm, p.cpm / coef
+                                p.ts,
+                                fmt.format(Instant.ofEpochSecond(p.ts)),
+                                p.cpm,
+                                p.cpm / coef
                             )
                         )
                     }
                 }
-            }.onSuccess { say("Сохранено записей: ${pts.size}") }
-                .onFailure { say("Не удалось сохранить файл: ${it.message}") }
+            }.onSuccess {
+                say(ctx.getString(R.string.saved_records, pts.size))
+            }.onFailure {
+                say(ctx.getString(R.string.save_file_error) + ": " + it.message)
+            }
         }
     }
-
-    // ---------- управление ----------
 
     fun syncTime() {
         viewModelScope.launch {
             val ts = System.currentTimeMillis() / 1000
             client.send("SET deviceTime $ts")
-                .onSuccess { say("Часы прибора синхронизированы") }
-                .onFailure { say("Ошибка синхронизации: ${it.message}") }
+                .onSuccess { say(ctx.getString(R.string.time_synced)) }
+                .onFailure { say(ctx.getString(R.string.sync_error) + ": " + it.message) }
         }
     }
 
@@ -273,9 +306,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             client.send(kind.command)
                 .onSuccess {
                     if (kind == ResetKind.DATALOG) _log.value = LogState()
-                    say(kind.done)
+                    say(ctx.getString(kind.doneRes))
                 }
-                .onFailure { say("Ошибка: ${it.message}") }
+                .onFailure { say(ctx.getString(R.string.error_generic) + ": " + it.message) }
         }
     }
 

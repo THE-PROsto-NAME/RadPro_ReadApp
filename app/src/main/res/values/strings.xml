@@ -1,3 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Дозиметр GC-01</string>
+    <string name="app_name">RadPro Reader</string>
+
+    <string name="tab_monitor">Монитор</string>
+    <string name="tab_log">Журнал</string>
+    <string name="tab_settings">Настройки</string>
+
+    <string name="status_connected">Подключено: %1$s</string>
+    <string name="status_connecting">Подключение…</string>
+    <string name="status_waiting_permission">Ожидание разрешения USB…</string>
+    <string name="status_disconnected">Нет подключения</string>
+    <string name="connect">Подключить</string>
+    <string name="disconnect">Отключить</string>
+
+    <string name="alarm_over">ПРЕВЫШЕН ПОРОГ</string>
+    <string name="current_background">Текущий фон</string>
+    <string name="unit_usv_h">мкЗв/ч</string>
+    <string name="accumulated_dose">Накопленная доза</string>
+    <string name="by_count">по счёту: %1$s</string>
+    <string name="pulses">Импульсы</string>
+    <string name="battery">Батарея</string>
+    <string name="chart_usv_h">График, мкЗв/ч</string>
+    <string name="no_data">Нет данных</string>
+
+    <string name="download_log">Скачать журнал</string>
+    <string name="save_csv">Сохранить CSV</string>
+    <string name="loading_log">Загрузка журнала… это может занять время</string>
+    <string name="device_response_prefix">Ответ прибора (начало): </string>
+    <string name="summary">Сводка</string>
+    <string name="records_count">Записей: %1$d</string>
+    <string name="period">Период: %1$s — %2$s</string>
+    <string name="avg_max">Среднее: %1$s мкЗв/ч, максимум: %2$s мкЗв/ч</string>
+    <string name="last_records">Последние записи</string>
+
+    <string name="language">Язык / Language</string>
+    <string name="lang_ru">Русский</string>
+    <string name="lang_en">English</string>
+    <string name="connection">Подключение</string>
+    <string name="device">Прибор</string>
+    <string name="sync_time">Синхронизировать часы</string>
+    <string name="sync_time_hint">Команда SET deviceTime установит время телефона (Unix, UTC).</string>
+    <string name="dose_calculation">Расчёт дозы</string>
+    <string name="sensitivity_label">Чувствительность, CPM на 1 мкЗв/ч (M4011: 152.52)</string>
+    <string name="poll_period">Период опроса</string>
+    <string name="seconds_short">%1$d с</string>
+    <string name="alarm">Тревога</string>
+    <string name="alarm_enable">Включить тревогу</string>
+    <string name="threshold_label">Порог, мкЗв/ч</string>
+    <string name="vibration">Вибрация</string>
+    <string name="sound">Звук</string>
+    <string name="test_signal">Проверить сигнал</string>
+    <string name="reset_statistics">Сброс статистики</string>
+    <string name="reset_dose">Сбросить накопленную дозу</string>
+    <string name="clear_log">Очистить журнал прибора</string>
+    <string name="about_device">О устройстве</string>
+    <string name="device_not_connected">Прибор не подключён</string>
+    <string name="hardware_model">Модель железа</string>
+    <string name="firmware_version">Версия прошивки</string>
+    <string name="serial_number">Серийный номер / UID</string>
+    <string name="raw_dose_response">Сырой ответ дозы: </string>
+    <string name="reset_button">Сбросить</string>
+    <string name="cancel">Отмена</string>
+
+    <string name="reset_dose_title">Сбросить накопленную дозу?</string>
+    <string name="reset_dose_text">Счётчик накопленной дозы в приборе будет обнулён.</string>
+    <string name="reset_dose_done">Накопленная доза сброшена</string>
+    <string name="clear_log_title">Очистить журнал?</string>
+    <string name="clear_log_text">Вся история измерений в памяти прибора будет удалена без возможности восстановления.</string>
+    <string name="clear_log_done">Журнал прибора очищен</string>
+
+    <string name="error_generic">Ошибка</string>
+    <string name="error_connect">Ошибка подключения</string>
+    <string name="device_not_found">Прибор не найден. Подключите дозиметр кабелем USB OTG</string>
+    <string name="usb_permission_denied">Доступ к USB-устройству не предоставлен</string>
+    <string name="cable_disconnected">Кабель отключён</string>
+    <string name="device_not_responding">Прибор не отвечает</string>
+    <string name="time_synced">Часы прибора синхронизированы</string>
+    <string name="sync_error">Ошибка синхронизации</string>
+    <string name="saved_records">Сохранено записей: %1$d</string>
+    <string name="save_file_error">Не удалось сохранить файл</string>
+    <string name="log_empty">Журнал пуст или формат не распознан</string>
 </resources>
