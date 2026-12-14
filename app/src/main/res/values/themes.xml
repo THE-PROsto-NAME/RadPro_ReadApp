@@ -1,5 +1,0 @@
-<resources>
-    <style name="Theme.Dosimeter" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0E1013</item>
-    </style>
-</resources>
